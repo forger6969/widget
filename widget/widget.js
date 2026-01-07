@@ -1,120 +1,121 @@
-// widget.js
 export default function initWidget() {
-  if (window.__widgetAppended) return;
-  window.__widgetAppended = true;
+  if (window.__gptWidgetLoaded) return;
+  window.__gptWidgetLoaded = true;
 
-  const div = document.createElement("div");
-  div.textContent = "Привет! Я виджет с сервера";
-  div.style.cssText = `
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    background: #222;
-    color: #fff;
-    padding: 12px 20px;
-    border-radius: 8px;
-    font-family: sans-serif;
-    font-size: 14px;
-    z-index: 999999;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-    display: block; /* виджет сразу виден */
-    cursor: grab;
+  const root = document.createElement("div");
+  root.style.cssText = `
+    position:fixed;
+    bottom:20px;
+    right:20px;
+    width:300px;
+    height:360px;
+    background:#1e1e1e;
+    color:#fff;
+    border-radius:10px;
+    box-shadow:0 10px 30px rgba(0,0,0,.4);
+    font-family:sans-serif;
+    z-index:2147483647;
+    display:flex;
+    flex-direction:column;
+    pointer-events:auto;
   `;
-  document.body.appendChild(div);
 
-  // Переключение видимости
-  const toggleVisibility = () => {
-    div.style.display = div.style.display === "none" ? "block" : "none";
-  };
+  root.innerHTML = `
+    <div id="hdr" style="
+      padding:8px;
+      background:#111;
+      cursor:grab;
+      user-select:none;
+    ">GPT Widget</div>
 
-  // Клавиши
-  const handleKeyDown = (e) => {
-    if (e.key === "a") toggleVisibility();
-    if (e.key === "i") logInputs();
-    if (e.key === "o") logGlobalObjects();
-  };
+    <div id="msgs" style="
+      flex:1;
+      padding:8px;
+      overflow:auto;
+      font-size:13px;
+    "></div>
 
-  document.addEventListener("keydown", handleKeyDown);
+    <div style="display:flex;padding:6px;gap:6px">
+      <input id="inp" autocomplete="off" spellcheck="false"
+        placeholder="Вопрос..."
+        style="
+          flex:1;
+          padding:6px;
+          border:none;
+          border-radius:4px;
+          outline:none;
+          pointer-events:auto;
+        ">
+      <button id="btn">➤</button>
+    </div>
+  `;
 
-  // Клик по виджету
-  div.addEventListener("click", toggleVisibility);
+  document.body.appendChild(root);
 
-  // Вывод всех input
-  function logInputs() {
-    const inputs = document.querySelectorAll("input");
-    if (inputs.length === 0)
-      return console.log("На странице нет input элементов");
-    inputs.forEach((input, i) => console.log(`Input[${i}]:`, input.value));
+  const msgs = root.querySelector("#msgs");
+  const inp = root.querySelector("#inp");
+  const btn = root.querySelector("#btn");
+  const hdr = root.querySelector("#hdr");
+
+  // 🟢 принудительный фокус
+  setTimeout(() => inp.focus(), 100);
+
+  function add(text, who) {
+    const d = document.createElement("div");
+    d.textContent = text;
+    d.style.margin = "4px 0";
+    d.style.color = who === "user" ? "#0f0" : "#0af";
+    msgs.appendChild(d);
+    msgs.scrollTop = msgs.scrollHeight;
   }
 
-  // Рекурсивный вывод объектов
-  function printObject(obj, indent = 0, seen = new WeakSet()) {
-    const padding = " ".repeat(indent);
+  async function send() {
+    const text = inp.value.trim();
+    if (!text) return;
+    inp.value = "";
+    add("Ты: " + text, "user");
 
-    if (seen.has(obj)) {
-      console.log(`${padding}[цикл обнаружен]`);
-      return;
-    }
-
-    seen.add(obj);
-
-    for (const key in obj) {
-      try {
-        const value = obj[key];
-
-        if (typeof value === "object" && value !== null) {
-          console.log(
-            `${padding}${key} (${Array.isArray(value) ? "array" : "object"}):`
-          );
-          printObjectSafe(value, indent + 2, seen);
-        } else {
-          console.log(`${padding}${key}:`, value);
+    try {
+      const r = await fetch(
+        "https://widget-mt1s.onrender.com/chat",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text }),
         }
-      } catch {
-        console.log(`${padding}${key}: [не доступно]`);
-      }
+      );
+      const data = await r.json();
+      add("GPT: " + data.reply, "bot");
+    } catch {
+      add("Ошибка соединения", "bot");
     }
+
+    setTimeout(() => inp.focus(), 50);
   }
 
-  function logGlobalObjects() {
-    console.log("Все глобальные объекты (тип object):");
-    for (const key in window) {
-      try {
-        const value = window[key];
-        if (typeof value === "object" && value !== null) {
-          console.log(`${key}:`);
-          printObject(value, 2);
-        }
-      } catch {
-        console.log(`${key}: [не доступно]`);
-      }
-    }
-  }
-
-  // Drag & Drop
-  let isDragging = false,
-    offsetX = 0,
-    offsetY = 0;
-
-  div.addEventListener("mousedown", (e) => {
-    isDragging = true;
-    offsetX = e.clientX - div.getBoundingClientRect().left;
-    offsetY = e.clientY - div.getBoundingClientRect().top;
-    div.style.cursor = "grabbing";
+  btn.onclick = send;
+  inp.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Enter") send();
   });
 
-  document.addEventListener("mousemove", (e) => {
-    if (!isDragging) return;
-    div.style.left = e.clientX - offsetX + "px";
-    div.style.top = e.clientY - offsetY + "px";
-    div.style.bottom = "auto";
-    div.style.right = "auto";
+  // 🟢 drag ТОЛЬКО по header
+  let drag = false, ox = 0, oy = 0;
+
+  hdr.addEventListener("mousedown", e => {
+    drag = true;
+    ox = e.clientX - root.offsetLeft;
+    oy = e.clientY - root.offsetTop;
+    e.preventDefault();
   });
 
-  document.addEventListener("mouseup", () => {
-    if (isDragging) {
-      isDragging = false;
-      div.style.cursor = "grab";
-    }
+  document.addEventListener("mousemove", e => {
+    if (!drag) return;
+    root.style.left = e.clientX - ox + "px";
+    root.style.top = e.clientY - oy + "px";
+    root.style.right = "auto";
+    root.style.bottom = "auto";
   });
+
+  document.addEventListener("mouseup", () => drag = false);
 }
